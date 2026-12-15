@@ -7,6 +7,10 @@ const CORS = {
   "access-control-allow-headers": "*",
   "access-control-expose-headers": "x-final-url",
 };
+// Runs inside the page so links and search forms stay in the viewer (the sandbox stops pages navigating anywhere themselves)
+const NAV = `(function(){var P=function(u){parent.postMessage({chirpWeb:u},"*")};
+document.addEventListener("click",function(e){var a=e.target&&e.target.closest&&e.target.closest("a[href]");if(!a||!/^https?:/i.test(a.href))return;e.preventDefault();P(a.href)},true);
+document.addEventListener("submit",function(e){var f=e.target;if(!f||String(f.method||"get").toLowerCase()!=="get")return;e.preventDefault();var u=new URL(f.action);new FormData(f).forEach(function(v,k){if(typeof v==="string")u.searchParams.set(k,v)});P(u.href)},true)})();`;
 const PRIVATE = /^(localhost|127\.|10\.|0\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|\[)/i;
 
 export default {
@@ -33,10 +37,19 @@ export default {
         },
       });
       // Only the body and its type go back: this drops the headers that stop a page from being shown inside another one
-      return new Response(r.body, {
-        status: r.status,
-        headers: { ...CORS, "content-type": r.headers.get("content-type") || "text/html; charset=utf-8", "x-final-url": r.url },
-      });
+      const type = r.headers.get("content-type") || "text/html; charset=utf-8";
+      const headers = { ...CORS, "content-type": type, "x-final-url": r.url };
+      let res;
+      if (/text\/html/i.test(type)) {
+        headers["content-security-policy"] = "sandbox allow-scripts allow-forms allow-popups"; // the page can't touch this Worker's origin
+        res = new HTMLRewriter()
+          .on("meta[http-equiv]", { element(e) { e.remove(); } })
+          .on("head", { element(e) { e.prepend('<base href="' + r.url.replace(/"/g, "%22") + '"><script>' + NAV + "<\/script>", { html: true }); } })
+          .transform(new Response(r.body, { status: r.status, headers }));
+      } else {
+        res = new Response(r.body, { status: r.status, headers });
+      }
+      return res;
     } catch (e) {
       return new Response("Couldn't reach that site", { status: 502, headers: CORS });
     }
