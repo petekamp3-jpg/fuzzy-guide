@@ -41,7 +41,6 @@ export default {
       const headers = { ...CORS, "content-type": type, "x-final-url": r.url };
       let res;
       if (/text\/html/i.test(type)) {
-        headers["content-security-policy"] = "sandbox allow-scripts allow-forms allow-popups"; // the page can't touch this Worker's origin
         res = new HTMLRewriter()
           .on("meta[http-equiv]", { element(e) { e.remove(); } })
           .on("head", { element(e) { e.prepend('<base href="' + r.url.replace(/"/g, "%22") + '"><script>' + NAV + "<\/script>", { html: true }); } })
